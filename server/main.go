@@ -16,6 +16,7 @@ import (
 
 	"github.com/daltonbr/kindle-dashboard/server/internal/calendar"
 	"github.com/daltonbr/kindle-dashboard/server/internal/data"
+	"github.com/daltonbr/kindle-dashboard/server/internal/homeassistant"
 	"github.com/daltonbr/kindle-dashboard/server/internal/render"
 	"github.com/daltonbr/kindle-dashboard/server/internal/weather"
 )
@@ -64,8 +65,14 @@ func main() {
 		os.Exit(1)
 	}
 
+	energyProvider, err := buildEnergyProvider(loc)
+	if err != nil {
+		slog.Error("energy config", "err", err)
+		os.Exit(1)
+	}
+
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /dashboard.png", makeDashboardHandler(provider, calProvider, defaultOrientation, loc))
+	mux.HandleFunc("GET /dashboard.png", makeDashboardHandler(provider, calProvider, energyProvider, defaultOrientation, loc))
 	mux.HandleFunc("GET /healthz", handleHealth)
 	mux.HandleFunc("GET /preview", handlePreview)
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -144,6 +151,49 @@ func buildCalendarProvider() (data.CalendarProvider, error) {
 	return data.NewICSCalendar(cache, 0), nil
 }
 
+// buildEnergyProvider selects the energy data source. Like the calendar it is
+// inert by default: with no Home Assistant settings it returns nil and the today
+// weather card keeps its cell (decisions D16/D23). ENERGY_PROVIDER=demo selects
+// the network-free fixture. A partial configuration is an error, so a typo in
+// the deployment doesn't silently hide the card.
+func buildEnergyProvider(loc *time.Location) (data.EnergyProvider, error) {
+	if strings.EqualFold(os.Getenv("ENERGY_PROVIDER"), "demo") {
+		slog.Info("energy provider", "kind", "demo")
+		return data.DemoEnergy{}, nil
+	}
+
+	names := []string{"HOMEASSISTANT_URL", "HOMEASSISTANT_TOKEN", "ENERGY_ELECTRICITY_ENTITY", "ENERGY_GAS_ENTITY"}
+	var missing []string
+	for _, n := range names {
+		if os.Getenv(n) == "" {
+			missing = append(missing, n)
+		}
+	}
+	if len(missing) == len(names) {
+		slog.Info("energy provider", "kind", "none (HOMEASSISTANT_URL unset)")
+		return nil, nil
+	}
+	if len(missing) > 0 {
+		return nil, errors.New("missing " + strings.Join(missing, ", "))
+	}
+
+	ttl, err := time.ParseDuration(envOrDefault("ENERGY_TTL", "30m"))
+	if err != nil {
+		return nil, errors.New("ENERGY_TTL: " + err.Error())
+	}
+	client, err := homeassistant.NewClient(os.Getenv("HOMEASSISTANT_URL"), os.Getenv("HOMEASSISTANT_TOKEN"))
+	if err != nil {
+		return nil, err
+	}
+	provider, err := data.NewHomeAssistantEnergy(client, os.Getenv("ENERGY_ELECTRICITY_ENTITY"), os.Getenv("ENERGY_GAS_ENTITY"), loc, ttl)
+	if err != nil {
+		return nil, err
+	}
+	// Log only the TTL: the token is a secret and the entity IDs hold meter numbers.
+	slog.Info("energy provider", "kind", "homeassistant", "ttl", ttl)
+	return provider, nil
+}
+
 func buildWeatherCache() (*weather.Cache, error) {
 	lat, err := strconv.ParseFloat(envOrDefault("WEATHER_LAT", "50.8225"), 64)
 	if err != nil {
@@ -180,7 +230,7 @@ func buildLocation() (*time.Location, error) {
 	return loc, nil
 }
 
-func makeDashboardHandler(provider data.WeatherProvider, calProvider data.CalendarProvider, defaultOrientation render.Orientation, loc *time.Location) http.HandlerFunc {
+func makeDashboardHandler(provider data.WeatherProvider, calProvider data.CalendarProvider, energyProvider data.EnergyProvider, defaultOrientation render.Orientation, loc *time.Location) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		fetchCtx, cancel := context.WithTimeout(r.Context(), weatherFetchTimeout)
 		defer cancel()
@@ -204,6 +254,17 @@ func makeDashboardHandler(provider data.WeatherProvider, calProvider data.Calend
 			}
 		}
 
+		// Energy is independent too. When it is configured but failing, the zero
+		// model keeps the card in place and marked unavailable.
+		var energyModel *data.EnergyModel
+		if energyProvider != nil {
+			em, err := energyProvider.Energy(fetchCtx)
+			if err != nil {
+				slog.Warn("energy fetch failed", "err", err)
+			}
+			energyModel = &em
+		}
+
 		q := r.URL.Query()
 		opts := render.Options{
 			Orientation:  parseOrientation(q, defaultOrientation),
@@ -211,6 +272,7 @@ func makeDashboardHandler(provider data.WeatherProvider, calProvider data.Calend
 			Battery:      parseBattery(q),
 			RainInFooter: parseRainInFooter(q),
 			Calendar:     calModel,
+			Energy:       energyModel,
 		}
 
 		img := render.Dashboard(model, opts)

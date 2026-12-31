@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -34,5 +35,29 @@ func TestHealthcheck(t *testing.T) {
 				t.Errorf("healthcheck(%q) = %d, want %d", c.url, got, c.want)
 			}
 		})
+	}
+}
+
+// Without settings the energy card is off; with only some of them the server
+// must say which are missing rather than start without the card.
+func TestBuildEnergyProvider_config(t *testing.T) {
+	for _, n := range []string{"ENERGY_PROVIDER", "HOMEASSISTANT_URL", "HOMEASSISTANT_TOKEN", "ENERGY_ELECTRICITY_ENTITY", "ENERGY_GAS_ENTITY", "ENERGY_TTL"} {
+		t.Setenv(n, "")
+	}
+	if p, err := buildEnergyProvider(time.UTC); p != nil || err != nil {
+		t.Errorf("unconfigured = %v, %v, want nil, nil", p, err)
+	}
+
+	t.Setenv("HOMEASSISTANT_URL", "http://homeassistant.example:8123")
+	t.Setenv("HOMEASSISTANT_TOKEN", "test-token")
+	_, err := buildEnergyProvider(time.UTC)
+	if err == nil || !strings.Contains(err.Error(), "ENERGY_GAS_ENTITY") || strings.Contains(err.Error(), "test-token") {
+		t.Errorf("partial config error = %v, want it to name the missing variables only", err)
+	}
+
+	t.Setenv("ENERGY_ELECTRICITY_ENTITY", "sensor.octopus_energy_electricity_00a0000000_1000000000000_previous_accumulative_consumption")
+	t.Setenv("ENERGY_GAS_ENTITY", "sensor.octopus_energy_gas_00b0000000_2000000000_previous_accumulative_consumption_kwh")
+	if p, err := buildEnergyProvider(time.UTC); p == nil || err != nil {
+		t.Errorf("full config = %v, %v, want a provider", p, err)
 	}
 }

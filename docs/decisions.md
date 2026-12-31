@@ -623,3 +623,51 @@ from a real **Mains** charger (would show `max77696-eh online=1`,
 `isCharging=1`) so being awake doesn't matter — or run unplugged on battery so
 deep suspend works. The failure state to avoid is the current one: plugged into
 a `USB_CDP` data port that blocks suspend *and* doesn't charge.
+
+---
+
+## D23 — Energy source: Home Assistant, sensors for totals, WebSocket for history
+
+**Decision:** The energy card reads the Octopus Energy integration through Home
+Assistant. The day's kWh and cost come from the "previous accumulative" sensors
+(REST). The last 7 days and the usual level (average of the previous 28 days)
+come from the integration's long-term statistics (WebSocket). The WebSocket
+client is about 150 lines of stdlib code in `internal/homeassistant/`. The
+provider is off unless its env vars are set (D16).
+
+**Why:**
+
+- **Sensors for the totals.** Their cost includes the standing charge. The cost
+  statistics leave it out, so they would not add up to the bill.
+- **Statistics for the history.** They go back months and survive a server
+  restart, so the server stores nothing. Sensor history is purged after about
+  10 days, too short for a 28-day average.
+- **WebSocket, not REST, for statistics.** The REST route
+  (`recorder.get_statistics`) only accepts an administrator's token. The
+  WebSocket command accepts any user, so the dashboard never holds a token that
+  can reconfigure the home.
+- **The date comes from the sensor's `last_reset`,** never from "today minus
+  one". Data for a day usually arrives late the next evening, so "previous" often
+  means two days ago.
+- **Keep the last complete day while an update is partial.** Electricity usually
+  arrives an hour or more before gas. Switching at once would hide the total
+  every evening. If one fuel falls further behind, the card moves on without it.
+
+**Trade-offs accepted:**
+
+- A long-lived token can't be limited to reading: even a non-admin user can
+  control devices. It is treated as a credential (env only, never logged).
+- The cost sensor and the statistic ID are derived from the consumption entity's
+  name, so renamed entities are not supported. In return there are two IDs to
+  configure instead of six.
+- "Usual" is a plain 28-day average. Gas follows the weather, so it will often
+  read "more than usual" in autumn and "less than usual" in spring.
+
+**Rejected alternatives:**
+
+- **A WebSocket library.** It works, but one short request doesn't justify a new
+  dependency.
+- **Our own store of daily totals.** The server would need a volume, and 28 days
+  to warm up.
+- **The Octopus API directly.** A second copy of what Home Assistant already
+  collects, with another secret to manage.
