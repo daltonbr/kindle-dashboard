@@ -24,10 +24,9 @@ import (
 //go:embed preview.html
 var previewHTML []byte
 
-// Per-request budget for fetching weather. Cron-side curl times out at 20s,
-// PNG encode is ~10ms — 8s gives Open-Meteo + cache plenty of headroom and
-// still leaves time for the encode + transfer.
-const weatherFetchTimeout = 8 * time.Second
+// Per-request budget for all data sources together. The device's curl gives up
+// after 10s (client/loop.sh), so this leaves time for the encode and transfer.
+const fetchTimeout = 8 * time.Second
 
 func main() {
 	port := envOrDefault("PORT", "8080")
@@ -232,8 +231,13 @@ func buildLocation() (*time.Location, error) {
 
 func makeDashboardHandler(provider data.WeatherProvider, calProvider data.CalendarProvider, energyProvider data.EnergyProvider, defaultOrientation render.Orientation, loc *time.Location) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		fetchCtx, cancel := context.WithTimeout(r.Context(), weatherFetchTimeout)
+		fetchCtx, cancel := context.WithTimeout(r.Context(), fetchTimeout)
 		defer cancel()
+
+		// Energy is fetched alongside the others, so a slow source can't use up
+		// its time and the total stays within the budget.
+		energy := make(chan *data.EnergyModel, 1)
+		go func() { energy <- fetchEnergy(fetchCtx, energyProvider) }()
 
 		var model *data.WeatherModel
 		m, err := provider.Weather(fetchCtx)
@@ -254,17 +258,6 @@ func makeDashboardHandler(provider data.WeatherProvider, calProvider data.Calend
 			}
 		}
 
-		// Energy is independent too. When it is configured but failing, the zero
-		// model keeps the card in place and marked unavailable.
-		var energyModel *data.EnergyModel
-		if energyProvider != nil {
-			em, err := energyProvider.Energy(fetchCtx)
-			if err != nil {
-				slog.Warn("energy fetch failed", "err", err)
-			}
-			energyModel = &em
-		}
-
 		q := r.URL.Query()
 		opts := render.Options{
 			Orientation:  parseOrientation(q, defaultOrientation),
@@ -272,7 +265,7 @@ func makeDashboardHandler(provider data.WeatherProvider, calProvider data.Calend
 			Battery:      parseBattery(q),
 			RainInFooter: parseRainInFooter(q),
 			Calendar:     calModel,
-			Energy:       energyModel,
+			Energy:       <-energy,
 		}
 
 		img := render.Dashboard(model, opts)
@@ -282,6 +275,20 @@ func makeDashboardHandler(provider data.WeatherProvider, calProvider data.Calend
 			slog.Error("png encode", "err", err)
 		}
 	}
+}
+
+// fetchEnergy returns nil when energy is not configured. When it is configured
+// but failing, the zero model keeps the card in place, marked unavailable.
+func fetchEnergy(ctx context.Context, provider data.EnergyProvider) *data.EnergyModel {
+	if provider == nil {
+		return nil
+	}
+	m, err := provider.Energy(ctx)
+	if err != nil {
+		slog.Warn("energy fetch failed", "err", err)
+		return &data.EnergyModel{}
+	}
+	return &m
 }
 
 // parseOrientation reads ?orientation=portrait|landscape, falling back to the

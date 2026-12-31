@@ -40,8 +40,8 @@ type HomeAssistantEnergy struct {
 	now              func() time.Time // injectable for tests
 
 	mu        sync.Mutex
-	last      EnergyModel // the latest complete model
-	fetchedAt time.Time   // when last was fetched
+	last      EnergyModel // the latest result shown
+	fetchedAt time.Time   // when last was fetched, or zero if it is incomplete
 }
 
 // octopusMeter holds the three IDs the integration derives from one meter.
@@ -94,7 +94,7 @@ func (h *HomeAssistantEnergy) Energy(ctx context.Context) (EnergyModel, error) {
 
 	m, complete, err := h.fetch(ctx)
 	switch {
-	case err != nil && h.fetchedAt.IsZero():
+	case err != nil && h.last.Date.IsZero():
 		return EnergyModel{}, err
 	case err != nil:
 		slog.Warn("energy refresh failed, keeping the last result", "err", err)
@@ -105,8 +105,9 @@ func (h *HomeAssistantEnergy) Energy(ctx context.Context) (EnergyModel, error) {
 	case !h.fetchedAt.IsZero() && !h.last.Date.Before(m.Date.AddDate(0, 0, -1)):
 		return h.last, nil
 	default:
-		// Nothing recent to fall back on: show what there is. It is not cached,
-		// so the missing part appears as soon as it arrives.
+		// No recent complete day to hold on to: show what there is. Leaving
+		// fetchedAt zero makes the next request look for the missing part.
+		h.last, h.fetchedAt = m, time.Time{}
 		return m, nil
 	}
 }
@@ -141,6 +142,10 @@ func (h *HomeAssistantEnergy) fetch(ctx context.Context) (m EnergyModel, complet
 	if err != nil {
 		slog.Warn("energy history unavailable", "err", err)
 		return m, false, nil
+	}
+	if len(days[h.electricity.statistic]) == 0 || len(days[h.gas.statistic]) == 0 {
+		// Normal for a brand new meter, otherwise a sign of renamed entities.
+		slog.Warn("energy history is empty for at least one fuel")
 	}
 	h.addHistory(m.Electricity, m.Date, days[h.electricity.statistic])
 	h.addHistory(m.Gas, m.Date, days[h.gas.statistic])

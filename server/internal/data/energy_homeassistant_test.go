@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,10 @@ type fakeHome struct {
 	sensorErr  error
 	historyErr error
 	reads      int
+
+	// The latest history request.
+	askedIDs   []string
+	askedStart time.Time
 }
 
 func (f *fakeHome) Sensor(_ context.Context, id string) (homeassistant.Reading, error) {
@@ -37,7 +42,8 @@ func (f *fakeHome) Sensor(_ context.Context, id string) (homeassistant.Reading, 
 	return r, nil
 }
 
-func (f *fakeHome) DailyTotals(context.Context, []string, time.Time) (map[string][]homeassistant.DayTotal, error) {
+func (f *fakeHome) DailyTotals(_ context.Context, ids []string, start time.Time) (map[string][]homeassistant.DayTotal, error) {
+	f.askedIDs, f.askedStart = ids, start
 	return f.days, f.historyErr
 }
 
@@ -129,6 +135,12 @@ func TestHomeAssistantEnergy_completeDay(t *testing.T) {
 	if !m.Date.Equal(f.june(13)) {
 		t.Errorf("Date = %v, want 13 June local", m.Date)
 	}
+	if want := []string{f.electricity.statistic, f.gas.statistic}; !slices.Equal(f.home.askedIDs, want) {
+		t.Errorf("asked for history of %v, want both fuels", f.home.askedIDs)
+	}
+	if want := f.june(13 - usualDays); !f.home.askedStart.Equal(want) {
+		t.Errorf("asked for history from %v, want %v", f.home.askedStart, want)
+	}
 	if total, ok := m.TotalCost(); !ok || total != 7.5 {
 		t.Errorf("TotalCost = %v, %v", total, ok)
 	}
@@ -187,6 +199,19 @@ func TestHomeAssistantEnergy_waitsForBothFuels(t *testing.T) {
 	f.report(f.electricity, 16, 15, 5)
 	if m := f.mustEnergy(t); !m.Date.Equal(f.june(16)) || m.Gas != nil {
 		t.Errorf("gas silent for days: date %v, gas %v, want 16 June without gas", m.Date, m.Gas)
+	}
+
+	// Nor may a later outage send it back to the older complete day.
+	f.home.sensorErr = errors.New("down")
+	if m := f.mustEnergy(t); !m.Date.Equal(f.june(16)) {
+		t.Errorf("outage after a partial day: date %v, want 16 June", m.Date)
+	}
+
+	// Once gas is back, the day completes.
+	f.home.sensorErr = nil
+	f.report(f.gas, 16, 30, 3)
+	if m := f.mustEnergy(t); !m.Date.Equal(f.june(16)) || m.Gas == nil {
+		t.Errorf("gas back: date %v, gas %v, want a complete 16 June", m.Date, m.Gas)
 	}
 }
 

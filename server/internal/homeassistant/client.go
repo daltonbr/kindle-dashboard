@@ -22,8 +22,9 @@ import (
 // maxBody caps how much of a response is read into memory.
 const maxBody = 8 << 20
 
-// Client talks to one Home Assistant instance. Its errors leave out
-// the URL, token and entity IDs (which contain meter numbers), so they can be logged.
+// Client talks to one Home Assistant instance. Its errors can be
+// logged: they leave out the token and the entity IDs, which contain meter
+// numbers. A connection error can still name the host.
 type Client struct {
 	base  *url.URL
 	token string

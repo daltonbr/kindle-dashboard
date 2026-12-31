@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -77,7 +78,7 @@ func TestSensor(t *testing.T) {
 	}
 }
 
-// Entity IDs contain meter numbers, so no error may carry them or the URL.
+// Entity IDs contain meter numbers, so no error may carry them or the token.
 func TestErrors_hideURL(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	c, err := NewClient(srv.URL, testToken)
@@ -171,6 +172,9 @@ func TestDailyTotals(t *testing.T) {
 		}
 		if req["type"] != "recorder/statistics_during_period" || req["period"] != "day" || req["start_time"] != "2026-06-12T00:00:00Z" {
 			t.Errorf("request = %v", req)
+		}
+		if ids, types := fmt.Sprint(req["statistic_ids"]), fmt.Sprint(req["types"]); ids != "[x:a]" || types != "[change]" {
+			t.Errorf("statistic_ids = %s, types = %s, want [x:a] and [change]", ids, types)
 		}
 
 		// A ping in the middle of a fragmented reply: both are allowed.
