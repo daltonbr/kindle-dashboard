@@ -105,3 +105,39 @@ func DemoCalendarModel(ref time.Time) CalendarModel {
 
 	return CalendarModel{Events: events, FetchedAt: ref}
 }
+
+// DemoEnergy returns hardcoded, network-free energy data. It is the fixture the
+// energy card is developed and tested against (decision D16).
+type DemoEnergy struct{}
+
+// Energy returns a demo summary for the day before the current wall clock.
+func (DemoEnergy) Energy(_ context.Context) (EnergyModel, error) {
+	return DemoEnergyModel(time.Now()), nil
+}
+
+// DemoEnergyModel builds a deterministic summary for the day before ref. The
+// numbers are invented, not taken from a real meter.
+func DemoEnergyModel(ref time.Time) EnergyModel {
+	yesterday := time.Date(ref.Year(), ref.Month(), ref.Day()-1, 0, 0, 0, 0, ref.Location())
+
+	week := func(kwh ...float64) []DayUse {
+		days := make([]DayUse, len(kwh))
+		for i, v := range kwh {
+			days[i] = DayUse{Date: yesterday.AddDate(0, 0, i-len(kwh)+1), KWh: v}
+		}
+		return days
+	}
+
+	return EnergyModel{
+		Date: yesterday,
+		Electricity: &FuelUse{
+			KWh: 12.0, Cost: 4.00, UsualKWh: 13.3,
+			Recent: week(11.2, 13.1, 15.4, 12.8, 10.6, 16.9, 12.0),
+		},
+		Gas: &FuelUse{
+			KWh: 35, Cost: 3.50, UsualKWh: 29,
+			Recent: week(22, 27, 31, 24, 28, 38, 35),
+		},
+		FetchedAt: ref,
+	}
+}

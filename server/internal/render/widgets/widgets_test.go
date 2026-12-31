@@ -18,6 +18,7 @@ func TestFootprints(t *testing.T) {
 		{"forecast", WeatherForecast{}, 1, 1},
 		{"rain", Rain{}, 2, 1},
 		{"agenda", CalendarAgenda{}, 1, 1},
+		{"energy", Energy{}, 1, 1},
 	}
 	for _, c := range cases {
 		if cols, rows := c.w.Footprint(); cols != c.cols || rows != c.rows {
