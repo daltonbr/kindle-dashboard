@@ -341,12 +341,31 @@ layer.
 
 ---
 
+## M8 — Energy card
+
+Goal: show what the home used on the latest finished day, and whether that was
+more or less than usual ([issue #1](https://github.com/daltonbr/kindle-dashboard/issues/1)).
+
+- [x] **M8.0: model, demo data and card.** `Energy` (1×1) shows the total cost,
+      then one block per fuel: cost, kWh, last 7 days and a comparison with a
+      usual day. It replaces `WeatherToday` when an energy model is present; the
+      header and forecast already cover what that card showed.
+- [x] **M8.1: Home Assistant provider.** Sensors for totals, long-term statistics
+      for history, off without config. See [D23](decisions.md#d23--energy-source-home-assistant-sensors-for-totals-websocket-for-history).
+- [ ] **M8.2: deploy.** Create the non-admin Home Assistant user and token, set
+      the env vars, check the card on the panel.
+
+Later: water once its readings are available, and a long-term tile (below).
+
+---
+
 ## Post-M4 ideas (not committed)
 
 Pull from this list when M4 is done — don't start in parallel.
 
 - Calendar panel (CalDAV / Google Calendar via a local sync helper)
 - Kanban / chore tracker panel
+- Long-term energy tile: weekly or monthly totals, taking turns with another tile. The Home Assistant statistics already hold the data
 - "Now playing" panel
 - Multiple dashboard layouts selected via query param (`?layout=morning`, etc.)
 - Configuration API the Kindle polls for refresh hints

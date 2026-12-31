@@ -53,6 +53,12 @@ M3 will add `internal/weather/` (Open-Meteo client + TTL cache) and embedded TTF
 | `CALENDAR_ICS_URL` | _(unset)_ | **Secret.** A read-only iCal feed URL (e.g. a Google Calendar "Secret address in iCal format") for the agenda card. **Unset ⇒ no agenda card** (inert/clone-safe). Treat as a credential — env/vault only, never committed. See [D19](decisions.md#d19--calendar-auth-google-calendar-secret-ical-url) + [Secret hygiene](#secret-hygiene--config-public-repo). |
 | `CALENDAR_PROVIDER` | _(unset)_ | Set to `demo` to render the agenda from a network-free fixture (widget development / offline). When `demo`, `CALENDAR_ICS_URL` is ignored. |
 | `CALENDAR_TTL` | `15m` | Any `time.Duration`. Cache TTL for the iCal feed. *(only used when `CALENDAR_ICS_URL` is set)* |
+| `HOMEASSISTANT_URL` | _(unset)_ | Home Assistant address for the energy card, e.g. `http://homeassistant.example:8123`. **All four energy settings unset ⇒ no energy card**, and the Today weather card keeps its cell. Setting only some of them is a startup error. See [D23](decisions.md#d23--energy-source-home-assistant-sensors-for-totals-websocket-for-history). |
+| `HOMEASSISTANT_TOKEN` | _(unset)_ | **Secret.** Long-lived access token. Create it as a **non-admin** user made for the dashboard; no admin rights are needed. |
+| `ENERGY_ELECTRICITY_ENTITY` | _(unset)_ | **Personal** (contains meter numbers). The Octopus Energy sensor ending in `_previous_accumulative_consumption`. |
+| `ENERGY_GAS_ENTITY` | _(unset)_ | **Personal** (contains meter numbers). The Octopus Energy gas sensor ending in `_previous_accumulative_consumption_kwh`, not the `_m3` one. |
+| `ENERGY_TTL` | `30m` | Any `time.Duration`. How long a complete day is cached before asking Home Assistant again. |
+| `ENERGY_PROVIDER` | _(unset)_ | Set to `demo` to render the energy card from a network-free fixture. The settings above are then ignored. |
 
 > **M5 note:** the server defaults to `WEATHER_PROVIDER=openmeteo`. The
 > Open-Meteo client fetches hourly precipitation (probability + amount) and a
@@ -75,6 +81,20 @@ M3 will add `internal/weather/` (Open-Meteo client + TTL cache) and embedded TTF
 > For layout work without a real feed, set `CALENDAR_PROVIDER=demo`. The image
 > stays `FROM scratch`; timezone resolution for `TZID` events uses the embedded
 > Go `time/tzdata` (no system zoneinfo needed). See [D20](decisions.md#d20--ics-parsing-stdlib-bounded-horizon-recurrence-no-ical-dependency).
+
+> **Energy note:** example `--env-file` lines (placeholders, **not** real values):
+> ```
+> HOMEASSISTANT_URL=http://homeassistant.example:8123
+> HOMEASSISTANT_TOKEN=REDACTED
+> ENERGY_ELECTRICITY_ENTITY=sensor.octopus_energy_electricity_SERIAL_MPAN_previous_accumulative_consumption
+> ENERGY_GAS_ENTITY=sensor.octopus_energy_gas_SERIAL_MPRN_previous_accumulative_consumption_kwh
+> ```
+> The cost sensors and the statistics are derived from these two IDs, so the
+> entities must keep the names the integration gave them. After a meter change
+> the old entities stay behind as "unavailable": use the new ones.
+>
+> Smart meter data for a day usually arrives late the *next* evening. Until then
+> the card shows the day before, labelled with its date instead of "yesterday".
 
 ### Secret hygiene & config (public repo)
 

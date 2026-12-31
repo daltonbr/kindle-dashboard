@@ -72,6 +72,31 @@ func TestDashboard_calendarPlacement(t *testing.T) {
 	}
 }
 
+// Energy takes the bottom-left cell from the today card, and like the calendar
+// it still shows when weather is unavailable.
+func TestDashboard_energyPlacement(t *testing.T) {
+	now := time.Date(2026, 6, 14, 8, 54, 0, 0, time.UTC)
+	model := data.DemoModel(now)
+	energy := data.DemoEnergyModel(now)
+	cell := NewGrid(Portrait, 2, 2).CellRect(0, 1, 1, 1)
+	crop := func(m *data.WeatherModel, e *data.EnergyModel) []byte {
+		img := Dashboard(m, Options{Orientation: Portrait, Now: now, RainInFooter: true, Energy: e})
+		var out []byte
+		for y := cell.Min.Y; y < cell.Max.Y; y++ {
+			out = append(out, img.Pix[img.PixOffset(cell.Min.X, y):img.PixOffset(cell.Max.X, y)]...)
+		}
+		return out
+	}
+
+	today, withEnergy := crop(&model, nil), crop(&model, &energy)
+	if bytes.Equal(today, withEnergy) {
+		t.Error("energy model did not replace the today card")
+	}
+	if !bytes.Equal(withEnergy, crop(nil, &energy)) {
+		t.Error("energy card changed when weather was unavailable")
+	}
+}
+
 func hasInkIn(img *image.Gray, area image.Rectangle) bool {
 	for y := area.Min.Y; y < area.Max.Y; y++ {
 		for x := area.Min.X; x < area.Max.X; x++ {

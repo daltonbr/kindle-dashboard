@@ -100,7 +100,7 @@ Implementations, in increasing privacy:
 - `DemoWeather` — hardcoded values. **Build the widget against this first.**
 - `OpenMeteoWeather` — wraps the existing `internal/weather` client (no key).
 - `OpenWeatherMap` — API key via env (the key-based path).
-- *(later)* `CalendarProvider`, `HomeAssistantProvider` — same interface
+- `ICSCalendar` (M6) and `HomeAssistantEnergy` (M8) follow the same interface
   pattern; keys/tokens + personal IDs via env.
 
 **Inert-without-config rule:** a provider with no env config returns an error

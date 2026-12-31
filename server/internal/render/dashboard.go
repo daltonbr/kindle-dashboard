@@ -34,6 +34,7 @@ type Options struct {
 	Battery      *Battery            // nil ⇒ no battery indicator
 	RainInFooter bool                // true ⇒ rain renders as the footer strip; false ⇒ as the bottom 2×1 card
 	Calendar     *data.CalendarModel // nil ⇒ no agenda card (provider unset / unavailable)
+	Energy       *data.EnergyModel   // nil ⇒ provider unset, the today weather card keeps its cell
 }
 
 // Dashboard composes a full dashboard frame. Pass model=nil to render the
@@ -41,7 +42,8 @@ type Options struct {
 //
 // Layout (portrait): a square 2×2 grid between equal header/footer bands.
 //   - top-left:  month grid (1×1)   top-right: agenda (1×1)  — when Calendar is set
-//   - bottom-left: today (1×1)       bottom-right: forecast (1×1)
+//   - bottom-left: energy (1×1), or today's weather when Energy is nil
+//   - bottom-right: forecast (1×1)
 //   - footer: rain strip — unless RainInFooter is false, in which case a rain
 //     card takes the top row (and the calendar yields, keeping weather visible).
 func Dashboard(model *data.WeatherModel, opts Options) *image.Gray {
@@ -54,15 +56,23 @@ func Dashboard(model *data.WeatherModel, opts Options) *image.Gray {
 
 	if model == nil {
 		drawCalendar(img, g, opts) // calendar is independent of weather (top row)
-		cell := g.CellRect(0, 1, 2, 1)
-		drawAt(img, fonts.Face(30), "Weather unavailable", cell.Min.X+16, (cell.Min.Y+cell.Max.Y)/2, 0)
+		cell, size := g.CellRect(0, 1, 2, 1), 30.0
+		if opts.Energy != nil { // so is energy (bottom-left)
+			widgets.Energy{M: *opts.Energy, Now: opts.Now}.Render(img, g.CellRect(0, 1, 1, 1))
+			cell, size = g.CellRect(1, 1, 1, 1), 24
+		}
+		drawAt(img, fonts.Face(size), "Weather unavailable", cell.Min.X+16, (cell.Min.Y+cell.Max.Y)/2, 0)
 		drawFooterCredit(img, g, false)
 		return img
 	}
 
 	m := *model
-	// Weather occupies the bottom row; the calendar (or a rain card) takes the top.
-	widgets.WeatherToday{M: m}.Render(img, g.CellRect(0, 1, 1, 1))
+	// Energy and weather share the bottom row; the calendar (or a rain card) takes the top.
+	if opts.Energy != nil {
+		widgets.Energy{M: *opts.Energy, Now: opts.Now}.Render(img, g.CellRect(0, 1, 1, 1))
+	} else {
+		widgets.WeatherToday{M: m}.Render(img, g.CellRect(0, 1, 1, 1))
+	}
 	widgets.WeatherForecast{M: m}.Render(img, g.CellRect(1, 1, 1, 1))
 
 	rain := widgets.Rain{Hours: m.Hourly}

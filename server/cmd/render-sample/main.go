@@ -21,6 +21,7 @@ func main() {
 	now := time.Date(2026, 6, 14, 8, 54, 0, 0, time.UTC)
 	model := data.DemoModel(now)
 	cal := data.DemoCalendarModel(now)
+	energy := data.DemoEnergyModel(now)
 	batt := &render.Battery{Level: 53, Charging: true}
 
 	samples := []struct {
@@ -31,6 +32,9 @@ func main() {
 		// Footer rain frees the bottom row, so the agenda card appears bottom-left.
 		{"/tmp/sample-footer.png", render.Options{Orientation: render.Portrait, Now: now, Battery: batt, RainInFooter: true, Calendar: &cal}},
 		{"/tmp/sample-landscape.png", render.Options{Orientation: render.Landscape, Now: now, Battery: batt, RainInFooter: true, Calendar: &cal}},
+		// Energy replaces the today weather card (bottom-left).
+		{"/tmp/sample-energy.png", render.Options{Orientation: render.Portrait, Now: now, Battery: batt, RainInFooter: true, Calendar: &cal, Energy: &energy}},
+		{"/tmp/sample-energy-landscape.png", render.Options{Orientation: render.Landscape, Now: now, Battery: batt, RainInFooter: true, Calendar: &cal, Energy: &energy}},
 	}
 
 	for _, s := range samples {
