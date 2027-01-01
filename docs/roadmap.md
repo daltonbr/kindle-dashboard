@@ -352,8 +352,9 @@ more or less than usual ([issue #1](https://github.com/daltonbr/kindle-dashboard
       header and forecast already cover what that card showed.
 - [x] **M8.1: Home Assistant provider.** Sensors for totals, long-term statistics
       for history, off without config. See [D23](decisions.md#d23--energy-source-home-assistant-sensors-for-totals-websocket-for-history).
-- [ ] **M8.2: deploy.** Create the non-admin Home Assistant user and token, set
-      the env vars, check the card on the panel.
+- [x] **M8.2: deploy (2026-12-31).** Runs with a non-admin Home Assistant user's
+      token, which is enough to read the history. The card moved on to the next
+      day by itself, and recovered after a restart of its host.
 
 Later: water once its readings are available, and a long-term tile (below).
 
@@ -365,7 +366,7 @@ Pull from this list when M4 is done — don't start in parallel.
 
 - Calendar panel (CalDAV / Google Calendar via a local sync helper)
 - Kanban / chore tracker panel
-- Long-term energy tile: weekly or monthly totals, taking turns with another tile. The Home Assistant statistics already hold the data
+- Long-term energy tile: weekly or monthly totals, taking turns with another tile. The Home Assistant statistics already hold the data. See [issue #2](https://github.com/daltonbr/kindle-dashboard/issues/2)
 - "Now playing" panel
 - Multiple dashboard layouts selected via query param (`?layout=morning`, etc.)
 - Configuration API the Kindle polls for refresh hints
